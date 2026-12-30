@@ -1,0 +1,472 @@
+@part Les bases | Ce qui rend un réseau « industriel ».
+# pourquoi | Pourquoi un réseau | Moins de câbles, plus d'exigences
+lead: Un film qui se fige une seconde, c'est agaçant. Un bras de robot privé de consigne pendant une seconde, c'est un accident. Voilà toute la différence.
+but: Dire ce qu'on exige d'un réseau industriel, et situer ses étages.
+prep: Rien de spécial. Savoir ce qu'est un bit et un octet aide.
+@sim hero
+Trois appareils parlent au même instant sur le même fil. Aucun chef ne tranche, et pourtant un seul message passe, intact. **Un 0 écrase un 1.** Change les identifiants : le plus petit gagne toujours. C'est le bus CAN, celui des voitures et de beaucoup de robots. Tu le construiras à la leçon 6.
+## Quatre exigences
+@table Exigence | Question | Exemple
+Déterminisme | Quel est le **pire** délai ? | Commande de moteur : moins de 1 ms
+Robustesse | Que fait un parasite ? | Un variateur à côté du câble
+Disponibilité | Que se passe-t-il si un câble casse ? | Une ligne qui coûte 10 000 € l'heure d'arrêt
+Durée de vie | Qui réparera dans vingt ans ? | Les pièces et les normes doivent durer
+@end
+Un réseau de bureau cherche un bon débit **moyen**. Un réseau d'usine cherche un bon délai **maximal**.
+## La pyramide
+@flow Terrain::capteurs, moteurs : quelques octets, chaque milliseconde | Commande::automates, robots : 1 à 100 ms | Supervision::écrans, alarmes : la seconde | Gestion::production, stocks : la minute ou le jour
+Plus on monte, plus les messages sont gros et moins ils sont pressés. C'est pourquoi une usine a **plusieurs** réseaux.
+## Les étages d'une communication
+Le modèle **OSI** a sept couches. Sur le terrain, trois suffisent souvent.
+@table Couche | Rôle | Exemples
+7. Application | Le sens des données | Modbus, CANopen, OPC UA, MQTT
+4. Transport | Rien ne manque, tout est dans l'ordre | TCP, UDP
+3. Réseau | Passer d'un réseau à un autre | IP
+2. Liaison | Les trames, qui parle, les erreurs | CAN, Ethernet
+1. Physique | Tensions, câbles, connecteurs | RS-485, fibre, 100BASE-TX
+@end
+Les couches 5 et 6, session et présentation, sont presque toujours fondues dans la 7.
+> « Modbus sur RS-485 » : une couche 7 sur une couche 1. Les deux mots ne s'opposent pas. **Beaucoup de confusions viennent de là.**
+? Un réseau a un délai moyen de 1 ms et un pire délai de 80 ms. L'autre : 5 ms et 6 ms. Lequel pour un asservissement à 10 ms ? | Le second. Le premier rate parfois l'échéance, et c'est ce jour-là qui compte.
+? « Notre réseau parle Ethernet. » Deux machines Ethernet se comprennent-elles forcément ? | Non. Ethernet porte les trames. Il faut aussi la même application : Profinet et EtherCAT ne se comprennent pas.
+# topologies | Les topologies | Bus, étoile, anneau, ligne
+lead: Coupe un câble. Combien d'appareils disparaissent ? La réponse dépend uniquement du dessin.
+but: Choisir une topologie d'après ses pannes.
+prep: Pourquoi un réseau.
+@sim anneau
+Coupe un câble dans chaque dessin et compte les perdus.
+@table Topologie | Une coupure isole | Câble | On la trouve
+Bus | Tout, souvent : la ligne n'est plus adaptée | Peu | CAN, RS-485
+Ligne | Tout ce qui est après | Peu | Profinet, EtherCAT
+Étoile | Un seul appareil | Beaucoup | Ethernet de bureau, IO-Link
+Anneau | **Personne** | Peu, un câble de plus | Lignes de production
+Arbre | Une branche | Moyen | Grandes usines
+@end
+L'étoile a un autre point faible : son centre. Si le commutateur tombe, tout tombe.
+## Topologie physique, topologie logique
+Un anneau de fibres peut se comporter comme une ligne : un appareil garde un lien fermé en temps normal, et l'ouvre si un câble casse. **Ce qu'on voit n'est pas toujours ce qui circule.**
+? Huit appareils en ligne, coupure entre le 3e et le 4e. Combien de perdus, vus depuis l'automate placé avant le premier ? | Cinq : du 4e au 8e.
+? Et deux coupures dans un anneau ? | Tout ce qui se trouve entre les deux coupures, du côté opposé à l'automate.
+# physique | Le signal sur le câble | Différentiel, réflexions, blindage
+lead: À l'autre bout du câble, un bit n'est plus un beau carré. C'est une onde, et une onde rebondit.
+but: Câbler une ligne RS-485 qui marche du premier coup.
+prep: La loi d'Ohm.
+## Deux fils plutôt qu'un
+Le parasite d'un moteur touche les deux fils d'une paire torsadée presque de la même façon. Le récepteur ne regarde que leur **différence** :
+= (A + p) - (B + p) = A - B
+Le parasite $p$ disparaît. RS-485, CAN, Ethernet et USB utilisent tous cette idée.
+## L'onde qui rebondit
+Un câble a une **impédance caractéristique** $Z_0$, environ 120 Ω pour ces bus. Au bout, une part du signal revient :
+= \rho = \frac{R - Z_0}{R + Z_0}
+Bout ouvert : $\rho = 1$, tout revient. Avec $R = Z_0$ : $\rho = 0$, plus d'écho.
+@sim ligne
+Retire la résistance de fin, allonge le câble, monte le débit. L'écho finit par se mélanger au bit suivant.
+@code 08_ligne.py
+À 100 m, sans résistance, le signal met 2 µs à se calmer. À 9600 bauds un bit dure 104 µs : personne ne remarque rien. À 1 Mbit/s il dure 1 µs : **l'écho retombe sur les bits suivants**, et la marge de lecture fond. Ajoute un parasite, et les erreurs commencent. Voilà pourquoi un défaut dort des années, puis se réveille le jour où l'on augmente le débit.
+Le programme est un modèle simple de ligne : front parfaitement raide, pertes constantes. Un vrai signal est plus arrondi.
+## Les règles de câblage
+- Une résistance de 120 Ω à **chaque extrémité**. Jamais trois, jamais au milieu.
+- Une ligne, pas une étoile. Des dérivations très courtes.
+- Le blindage relié à la terre, le câble loin des câbles de puissance. S'il faut les croiser, à angle droit.
+- Relier aussi la masse commune : la différence de potentiel entre appareils est limitée.
+@table Bus | Débit | Longueur maximale, ordre de grandeur
+RS-485 | 100 kbit/s | 1200 m
+CAN | 1 Mbit/s | 40 m
+CAN | 500 kbit/s | 100 m
+CAN | 125 kbit/s | 500 m
+Ethernet cuivre | 100 Mbit/s ou 1 Gbit/s | 100 m par lien
+Fibre | 1 Gbit/s | Des centaines de mètres à des kilomètres
+@end
+> **Test en dix secondes** : bus hors tension, mesure la résistance entre les deux fils. 60 Ω : deux résistances, tout va bien. 120 Ω : il en manque une. 40 Ω : il y en a trois.
+? Pourquoi 60 Ω ? | Deux résistances de 120 Ω en parallèle.
+? Une ligne de 60 m, signal à $2\times10^8$ m/s. Temps d'un aller-retour ? | $120 / 2\times10^8 = 0{,}6$ µs.
+@part Les bus de terrain | Peu de fils, peu d'octets, beaucoup de fiabilité.
+# modbus | Modbus RTU | Une question, une réponse
+lead: Il date de 1979, il tient sur une page, et il parle encore dans presque tous les compteurs et variateurs. Le plus vieux est aussi le plus simple.
+but: Écrire une trame Modbus RTU et calculer un temps de cycle.
+prep: Le signal sur le câble.
+Un **client** (on disait « maître ») interroge. Un seul **serveur** (« esclave ») répond. Personne d'autre ne parle, donc jamais de collision.
+@table Octets | Rôle | Ici
+1 | Adresse, de 1 à 247 | 11h = 17
+1 | Fonction | 03 : lire des registres
+4 | Premier registre, nombre | 006Bh, 3
+2 | Somme de contrôle CRC-16 | 76 87
+@end
+@code 02_modbus_rtu.py
+Aucun octet ne marque la fin de la trame : c'est un **silence** de 3,5 caractères qui le fait. Au-delà de 19 200 bauds, la norme fixe ce silence à 1,75 ms.
+Multiplier le débit par cent ne divise le temps que par **six**. La réponse de l'appareil et les silences pèsent bien plus que les bits. Avant de changer le débit, mesure où part le temps.
+## Le CRC
+C'est le reste d'une division de polynômes. L'émetteur ajoute le reste, le récepteur refait la division : elle doit tomber juste, sur zéro.
+> **Trois pièges qui coûtent une journée.** L'adresse 40108 du manuel devient 107 dans la trame. Un nombre sur 32 bits occupe deux registres, dont l'ordre varie selon la marque. Les fils A et B n'ont pas le même nom chez tous les fabricants.
+? Combien de temps dure un octet à 9600 bauds, avec 11 bits ? | $11/9600 = 1{,}15$ ms.
+? Le maître pose une question, l'esclave 5 est débranché. Que doit faire le maître ? | Attendre un temps limité, réessayer deux ou trois fois, signaler la panne, puis **continuer avec les autres**. Sans temps limite, un appareil mort arrête tout le bus.
+# acces | Qui a le droit de parler ? | Quatre règles, quatre comportements
+lead: Dix personnes, un seul micro. On peut nommer un animateur, faire passer un bâton, laisser parler le plus important, ou crier tous en même temps.
+but: Comparer les méthodes d'accès par la moyenne et le pire cas.
+prep: Modbus RTU.
+@table Règle | Principe | Exemples
+Maître-esclave | Un chef interroge | Modbus RTU, AS-i
+Jeton | Le droit de parole circule | Profibus entre maîtres
+Priorité | Le plus urgent passe | CAN
+Hasard | Chacun essaie, on recommence si ça se cogne | Ancien Ethernet à concentrateur, Wi-Fi (en plus poli)
+Temps partagé | Un créneau fixe pour chacun | EtherCAT, Profinet IRT, TSN
+@end
+@code 03_acces.py
+Regarde les colonnes de gauche à droite.
+- À 20 %, tout marche. **Un essai sur table ne montre donc rien.**
+- À 80 %, la méthode au hasard s'effondre : les collisions prennent la place des messages, qui s'entassent sans fin.
+- L'interrogation par un maître sature aussi : demander à dix stations qui n'ont rien à dire a un prix.
+- La priorité a la meilleure moyenne. Mais son pire cas, 71 ms, tombe sur le dernier de la file.
+> Une règle de métier : **vise moins de 50 % de charge**, et calcule le pire cas au lieu de l'observer.
+? Le jeton est perdu, son porteur est en panne. Que faire ? | Après un silence trop long, une station en recrée un. La règle d'élection doit être prévue, sinon deux jetons apparaissent.
+? Pourquoi l'Ethernet moderne n'a-t-il plus de collisions ? | Chaque appareil a son propre lien vers le commutateur, dans les deux sens à la fois. L'attente s'est déplacée : elle est dans les files du commutateur.
+# can | Le bus CAN | Une trame, bit par bit
+lead: Trois nœuds parlent, un seul gagne, et le gagnant ne s'aperçoit même pas qu'il y a eu un duel.
+but: Construire une trame CAN, comprendre l'arbitrage et la gestion des pannes.
+prep: Qui a le droit de parler.
+@sim hero
+Un nœud écrit son bit et **écoute le fil en même temps**. S'il a écrit 1 et qu'il entend 0, quelqu'un de plus prioritaire parle : il se tait et réessaiera. Aucun bit n'est perdu, aucun temps non plus.
+@table Champ | Bits | Rôle
+Début | 1 | Tout le monde se synchronise
+Identifiant | 11 (ou 29) | Le nom **du message**, et sa priorité
+Commande | 7 avec les bits réservés | Entre autres, le nombre d'octets
+Données | 0 à 64 | 8 octets au plus (64 en CAN FD)
+CRC | 15 | Détecter les erreurs
+Fin | 13 | Accusé de réception, fin, pause
+@end
+Un message CAN n'a pas de destinataire. Il dit « voici la vitesse du moteur 2 », et écoute qui veut.
+@code 01_can.py
+Après cinq bits égaux, l'émetteur insère un bit contraire : c'est le **bourrage**. Il garantit des fronts pour garder les horloges d'accord. Les 20 000 essais par ligne n'ont laissé passer aucune trame abîmée. Ce n'est pas « impossible », c'est « très rare ».
+## Un nœud malade se retire tout seul
+@table État | Compteur d'erreurs | Comportement
+Actif | jusqu'à 127 | Signale les erreurs à tous
+Passif | de 128 à 255 | Parle encore, plus discrètement
+**Bus-off** | plus de 255 | Ne parle plus
+@end
+Une erreur d'émission ajoute 8, une réussite retire 1. Un nœud fautif sort en quelques millisecondes, et les autres continuent.
+> Un nœud seul sur le bus ne reçoit aucun accusé de réception et répète sans fin. **Pour un premier essai CAN, il faut deux nœuds**, et deux résistances.
+? Identifiants 200h, 1FFh, 201h. Qui gagne ? | 1FFh, le plus petit : son premier 0 utile arrive plus tôt.
+? Deux nœuds émettent le même identifiant avec des données différentes ? | L'arbitrage ne les départage pas, puis leurs données diffèrent : erreur, répétition, erreur encore. **Un identifiant appartient à un seul nœud.**
+# canopen | CANopen et le pire cas | Des objets, et une garantie
+lead: CAN transporte huit octets, sans dire ce qu'ils signifient. Il manque un dictionnaire. Et il manque une preuve : arriveront-ils toujours à temps ?
+but: Lire un plan CANopen et calculer un pire temps de réponse.
+prep: Le bus CAN.
+## Le dictionnaire
+Chaque appareil CANopen a un **dictionnaire d'objets** : 6040h est le mot de commande d'un moteur, 6041h son état, 606Ch sa vitesse. Un variateur d'une marque se remplace alors plus facilement par un autre.
+@table Message | Identifiant | Usage
+NMT | 000h | Démarrer, arrêter les nœuds
+SYNC | 080h | « Tous ensemble, maintenant »
+PDO | 180h à 57Fh + numéro | Mesures et consignes, sans réponse
+SDO | 580h, 600h + numéro | Réglages, avec réponse
+Battement de cœur | 700h + numéro | « Je suis vivant »
+@end
+Numérote bien les nœuds : le numéro entre dans l'identifiant, donc dans la priorité.
+## Le pire temps de réponse
+Un message attend au pire une trame déjà partie, puis tous les plus prioritaires qui arrivent pendant ce temps :
+= w_i = B_i + \sum_{j \lt i} \left\lceil \frac{w_i + \tau}{T_j} \right\rceil C_j \qquad R_i = w_i + C_i
+$B_i$ est la plus longue trame moins prioritaire, $C_j$ une durée de trame, $T_j$ une période, $\tau$ un bit. On calcule en boucle jusqu'à ce que $w_i$ ne bouge plus.
+@code 04_reponse_can.py
+**Aucune observation ne dépasse le calcul.** C'est ce qu'on attend d'une borne. Et l'inverse est instructif : même en simulant quatre minutes, on n'a presque jamais vu le vrai pire cas. Un oscilloscope ne prouve pas une échéance.
+Le calcul suppose un bus sans erreur : chaque trame répétée s'ajoute.
+? Trame de 8 octets, 135 bits au pire. Durée à 500 kbit/s ? | $135/500\,000 = 0{,}27$ ms.
+? Pourquoi un battement de cœur, si les PDO arrivent déjà ? | Certains nœuds ne parlent que sur événement. Sans battement, leur silence peut vouloir dire « rien de neuf » ou « mort ».
+@part Ethernet dans l'usine | Le réseau du bureau, dressé pour l'atelier.
+# ethernet | Ethernet et IP | Commutateurs, adresses, réseaux virtuels
+lead: Un commutateur est un facteur : il lit l'adresse et ne sonne qu'à une seule porte. À condition d'avoir appris qui habite où.
+but: Donner des adresses, découper un réseau, isoler avec un VLAN.
+prep: Les étages d'une communication.
+@table Adresse | Étage | Portée | Exemple
+MAC | 2 | Un réseau local | 00:1B:1B:3A:22:01, gravée en usine
+IP | 3 | Entre réseaux | 192.168.10.20, choisie par toi
+Port | 4 | Un programme | 502 Modbus TCP, 4840 OPC UA, 1883 MQTT
+@end
+## Le masque
+Le masque sépare la rue du numéro. En /24, les 24 premiers bits nomment le réseau.
+@sim sousreseau
+Garde les deux adresses et déplace seulement le masque. À partir de /26, les deux appareils ne se voient plus.
+@code 07_adresses.py
+> Panne classique : l'automate répond au portable du technicien, mais pas à la supervision. Souvent, **la passerelle est absente ou le masque est faux** d'un seul côté.
+## Les VLAN
+Un VLAN coupe un commutateur en plusieurs, par logiciel. Une étiquette de 4 octets dit à quel réseau appartient la trame. Les caméras ne gênent plus les automates, et une étiquette de priorité fait passer les urgences devant.
+## L'attente dans le commutateur
+Une trame de 1518 octets met 122 µs à sortir à 100 Mbit/s. La petite trame urgente attend derrière. Avec cinq commutateurs, cela peut arriver cinq fois. Sans précaution, **Ethernet est rapide, mais pas ponctuel**.
+? Combien d'appareils dans un /28 ? | $2^4 - 2 = 14$.
+? TCP ou UDP pour une mesure envoyée 1000 fois par seconde ? | UDP. TCP renverrait une vieille mesure en retard, alors que la suivante est déjà là.
+# temps-reel | Ethernet temps réel | Profinet, EtherCAT et les autres
+lead: Un train qui s'arrête à cinquante gares, ou un train qui traverse sans ralentir pendant que chacun attrape son colis au vol.
+but: Comprendre comment on atteint moins d'une milliseconde, et choisir.
+prep: Ethernet et IP.
+## EtherCAT : au vol
+Le maître envoie **une** trame. Chaque appareil y lit sa part et y écrit sa réponse pendant qu'elle passe, sans la stocker.
+@sim cycle
+@code 05_ethercat.py
+Le secret n'est pas le débit, le même dans les deux cas. Il est dans le remplissage : une trame Ethernet pèse 84 octets au minimum, silence compris. La remplir avec 12 octets gaspille 86 % du câble. Le modèle est simplifié : un peu d'en-tête par groupe, environ 1 µs par appareil.
+## Les grandes familles
+@table Réseau | Astuce | Cycle courant
+Modbus TCP | Aucune : TCP ordinaire | 10 à 100 ms
+Ethernet/IP | UDP, classes de priorité | 1 à 10 ms
+Profinet RT | Saute TCP et IP, trames prioritaires | 1 à 10 ms
+Profinet IRT | Créneau réservé, matériel spécial | Moins de 1 ms
+EtherCAT | Traitement au vol | 0,1 à 1 ms
+@end
+## Choisir
+- Une marque d'automate imposée ? Prends **son** réseau. C'est la première raison dans la vraie vie.
+- Des axes synchronisés ? EtherCAT ou Profinet IRT.
+- Quelques variateurs à lire ? Modbus TCP suffit.
+> Un commutateur ordinaire au milieu d'une ligne EtherCAT casse ses temps, et souvent la communication. Pas de matériel de bureau dans ce segment.
+? 50 variateurs, 1 ms de cycle. Trames séparées ou EtherCAT, d'après le tableau ? | Trames séparées : 1172 µs, raté. EtherCAT : 112 µs, il reste de la marge.
+? Pourquoi Profinet RT ne traverse-t-il pas un routeur ? | Il n'a pas d'adresse IP dans ses trames : un routeur ne sait pas où les envoyer.
+# horloges | Des horloges d'accord | PTP et TSN
+lead: Six moteurs doivent partir à la même microseconde. Chacun a sa montre, et aucune ne tourne à la même vitesse.
+but: Synchroniser deux horloges et connaître la limite de la méthode.
+prep: Ethernet temps réel.
+Un quartz se trompe de quelques dizaines de millionièmes. À 40 ppm, l'écart grandit de 40 µs par seconde.
+## Quatre dates
+Le maître envoie à $t_1$, l'esclave reçoit à $t_2$, répond à $t_3$, le maître reçoit à $t_4$ :
+= \text{décalage} = \frac{(t_2 - t_1) - (t_4 - t_3)}{2} \qquad \text{délai} = \frac{(t_2 - t_1) + (t_4 - t_3)}{2}
+@code 06_horloges.py
+Tout repose sur une hypothèse : **l'aller dure autant que le retour**. Deux microsecondes de différence donnent une microseconde d'erreur fixe, que rien ne révèle. Et un commutateur ordinaire, qui fait attendre au hasard, dégrade tout : il faut des commutateurs PTP, qui mesurent leur propre retard.
+## TSN
+**TSN** est un ensemble de normes Ethernet. Avec des horloges d'accord, chaque commutateur ouvre et ferme ses files à heure fixe, comme un feu vert coordonné. Trafic urgent et vidéo partagent alors le même câble.
+? Après correction, un écart constant de 3 µs reste. Asymétrie probable ? | 6 µs entre l'aller et le retour.
+? NTP ou PTP pour dater des alarmes ? | NTP, précis à la milliseconde environ sur un réseau local, suffit. PTP est pour le mouvement.
+@part Relier toute l'usine | Du capteur au tableau de bord.
+# capteurs | Le dernier mètre | AS-i, IO-Link, 4-20 mA
+lead: Un capteur à 15 € n'a pas de prise Ethernet. Comment lui faire dire autre chose que oui ou non ?
+but: Choisir le raccordement d'un capteur.
+prep: Les topologies.
+@table Lien | Ce qui passe | Atout | Limite
+Tout ou rien, 24 V | Un bit | Simple, immédiat | Fil coupé = « rien détecté »
+4-20 mA | Une valeur | Loin, robuste ; 0 mA = fil coupé | Une seule mesure par paire
+AS-i | Des bits, sur 2 fils | Données et énergie ensemble | Peu de données
+IO-Link | Valeur, réglages, diagnostic | Se règle à distance | 20 m, point à point
+@end
+## IO-Link
+Ce n'est pas un bus. C'est une liaison entre **un** capteur et **un** port d'un maître, avec un câble ordinaire à trois fils. Le maître, lui, est sur Profinet ou EtherCAT.
+Le capteur optique peut dire : « je vois une pièce, mais ma lentille est sale à 70 % ». Et s'il casse, son remplaçant reçoit les réglages automatiquement.
+## Le vieux 4-20 mA
+= x = x_{min} + \frac{I - 4}{16}\,(x_{max} - x_{min})
+Un courant est le même partout dans la boucle, quelle que soit la longueur du câble. Et zéro n'est pas une mesure : c'est une alarme gratuite.
+? Capteur 0 à 10 bar, 13 mA. Pression ? | $(13-4)/16 \times 10 = 5{,}6$ bar.
+? Pourquoi câbler un arrêt d'urgence avec un contact **fermé** au repos ? | Un fil coupé donne alors le même effet qu'un appui : la machine s'arrête.
+# mqtt | MQTT et OPC UA | Faire parler les machines aux logiciels
+lead: Dix écrans qui interrogent cent machines, cela fait mille conversations. Avec un tableau d'affichage au milieu, il n'en faut que cent dix.
+but: Écrire et utiliser un petit serveur MQTT, et savoir quand préférer OPC UA.
+prep: Ethernet et IP.
+## Publier, s'abonner
+Le robot publie sur un **sujet** : `atelier/robot1/batterie`. L'écran s'abonne. Aucun ne connaît l'autre. Un serveur central, le **broker**, fait suivre.
+- `+` remplace un étage : `atelier/+/etat`.
+- `#` remplace toute la suite : `atelier/#`.
+@code mqtt.py
+@code 09_mqtt.py
+Ce serveur tourne sur de vraies connexions TCP, et chaque octet suit le format MQTT 3.1.1. Il ne gère ni les mots de passe, ni les qualités 1 et 2 : pour une usine, utilise **Mosquitto**.
+@table Option | Effet
+Message **gardé** | Le nouvel abonné reçoit tout de suite la dernière valeur
+**Testament** | Le serveur publie ton message d'adieu si tu disparais
+Qualité 0, 1, 2 | Au plus une fois, au moins une fois, exactement une fois
+@end
+Deux octets utiles, vingt-neuf envoyés : le nom du sujet coûte cher.
+## OPC UA
+MQTT transporte des octets et ne dit pas ce que vaut « 87 ». **OPC UA** décrit : une valeur a un type, une unité, une date, une qualité, et se range dans un arbre qu'on peut explorer.
+@table   | MQTT | OPC UA
+Idée | Un tableau d'affichage | Un modèle de la machine
+Pour | Beaucoup d'émetteurs légers, liaisons faibles | Automates, logiciels d'usine
+Sens des données | À convenir entre vous | Décrit dans le serveur
+Sécurité | TLS et mot de passe, à activer | Certificats, prévus dans la norme
+@end
+? Pourquoi garder l'état, mais pas une commande « démarrer » ? | Un robot qui redémarre recevrait l'ancien ordre et partirait tout seul. **Ne garde jamais une commande.**
+? Un message de qualité 1 arrive deux fois : « ajouter 1 pièce ». Problème ? | On compte double. Envoie plutôt le total : le recevoir deux fois ne change rien.
+# sans-fil | Sans fil | Pratique, avec des conditions
+lead: Un robot mobile ne traîne pas de câble. Mais l'air appartient à tout le monde, et un rayonnage métallique suffit à faire taire une antenne.
+but: Décider ce qui peut passer par radio.
+prep: MQTT et OPC UA.
+@table Radio | Portée | Débit | Usage
+Wi-Fi | 30 à 100 m | Fort | Robots mobiles, tablettes
+Bluetooth LE | 10 à 50 m | Faible | Outils, réglages
+WirelessHART, ISA100 | 50 à 200 m | Faible, maillé | Capteurs d'usine chimique
+LoRaWAN | Des kilomètres | Très faible | Compteurs, un message par heure
+5G privée | Un site entier | Fort | Grands sites, délais mieux tenus
+@end
+## Ce qu'il faut accepter
+- Des pertes, par rafales : le robot passe derrière une machine.
+- Un délai variable, surtout au changement de borne.
+- Des écoutes : le signal sort du bâtiment.
+La puissance reçue baisse de 6 dB à chaque doublement de la distance, en espace libre. Dans un atelier, c'est pire.
+## La bonne architecture
+> **La boucle de commande reste à bord.** Par radio passent des buts, des états, des cartes. Si la liaison tombe, le robot ralentit, s'arrête proprement, et n'attend personne pour freiner.
+L'arrêt d'urgence sans fil existe, avec des protocoles certifiés : le silence y vaut un ordre d'arrêt.
+? Un robot roule à 1 m/s. Le lien se coupe, il attend 0,5 s puis freine à 1 m/s². Distance parcourue ? | $0{,}5 + 1^2/(2 \times 1) = 1$ m.
+? Un message perdu une fois sur dix, au hasard. Quatre pertes de suite ? | $0{,}1^4$ : une chance sur dix mille. En réalité bien plus souvent, car les pertes viennent en rafales.
+@part Tenir dans la durée | Pannes, attaques, diagnostic.
+# disponibilite | Redondance | Continuer malgré la panne
+lead: Dix appareils fiables à 99,9 %, l'un derrière l'autre. L'ensemble n'est plus fiable qu'à 99 %. Cela fait trois jours et demi d'arrêt par an.
+but: Calculer une disponibilité et choisir une redondance.
+prep: Les topologies.
+= A_{série} = \prod A_i \qquad\qquad A_{parallèle} = 1 - \prod (1 - A_i)
+@table Montage | Calcul | Arrêt par an
+Un lien à 99,9 % | 0,999 | 8,8 h
+Dix en série | $0{,}999^{10} = 0{,}990$ | 87 h
+Deux en parallèle | $1 - 0{,}001^2$ | 32 s
+@end
+Le dernier chiffre suppose des pannes **indépendantes**. Deux câbles dans la même goulotte sont coupés par le même chariot.
+## Combien de temps pour se remettre ?
+@table Méthode | Reprise | Principe
+RSTP | De quelques dizaines de ms à quelques secondes | Des liens en réserve, réveillés
+MRP (anneau) | 200 ms au plus dans le cas courant | Un gardien ouvre l'anneau
+PRP, HSR | **Zéro** | Chaque trame part deux fois, par deux chemins
+@end
+Un moteur piloté à 1 ms ne survit pas à 200 ms de silence. Une pompe ne remarque rien.
+> Une redondance non surveillée ne sert à rien : le premier câble casse, personne ne le voit, et le second devient indispensable. **Câble l'alarme en même temps que le secours.**
+? Un commutateur à 99,95 %, puis un lien doublé de deux fois 99,9 %. Disponibilité ? | $0{,}9995 \times 0{,}999999 \approx 0{,}9995$ : le commutateur unique décide de tout.
+? Boucler un réseau Ethernet sans protocole d'anneau ? | Les diffusions tournent sans fin et saturent tout en quelques instants : la tempête de diffusion.
+# securite | Cybersécurité | Des portes et des cloisons
+lead: Modbus n'a pas de mot de passe. Qui peut lui parler peut arrêter la pompe. Le protocole n'est pas mal fait : il date d'une époque où il fallait déjà être dans l'usine.
+but: Protéger une installation avec des mesures simples, dans le bon ordre.
+prep: Ethernet et IP.
+En 2010, le ver **Stuxnet** a visé des automates qui n'étaient pas reliés à Internet : il est entré par des clés USB. « Nous ne sommes pas connectés » n'est pas une protection.
+## Zones et passages
+La norme **IEC 62443** demande de découper l'usine en **zones**, reliées par des passages surveillés.
+@flow Internet::rien n'entre directement | Bureau::ordinateurs, courriels | Zone tampon::serveurs partagés | Supervision::écrans, historiques | Commande::automates, robots
+Entre deux zones, un pare-feu n'autorise que ce qui est nécessaire : « l'historique lit l'automate 3 sur le port 4840 », et rien d'autre.
+## Dans l'ordre
+- **Savoir ce qu'on a** : un inventaire. On ne protège pas l'inconnu.
+- Changer les mots de passe d'usine.
+- Séparer bureau et atelier.
+- Fermer les ports et les services inutiles.
+- Accès à distance : par un tunnel chiffré, à double authentification, ouvert seulement le temps utile.
+- **Sauvegarder** les programmes d'automates, hors ligne, et essayer de les restaurer.
+- Mettre à jour pendant les arrêts prévus.
+> Bureau et usine n'ont pas les mêmes priorités. Au bureau, le secret d'abord. À l'usine, **la sécurité des personnes, puis la continuité**. Un antivirus qui redémarre un poste de conduite est lui-même un danger.
+N'analyse jamais un réseau d'usine en marche avec un outil de balayage sans accord écrit : de vieux automates s'arrêtent devant une trame inattendue.
+? Le fournisseur demande un accès permanent à distance. Ta réponse ? | Un accès à la demande, nominatif, par tunnel, vers sa seule machine, avec un journal.
+? Le CRC protège-t-il d'un attaquant ? | Non. Il détecte le hasard. L'attaquant recalcule le CRC. Il faut une signature avec une clé secrète.
+# diagnostic | Trouver la panne | Du câble vers le programme
+lead: Neuf fois sur dix, on accuse le programme. Bien souvent, c'est une vis de bornier.
+but: Suivre une méthode de diagnostic, couche par couche.
+prep: Toutes les leçons précédentes.
+@flow Voyants::alimentation, lien | Câble::résistance, continuité, blindage | Débit::même vitesse des deux côtés | Adresse::unique, bon masque | Trames::arrivent-elles ? justes ? | Données::bon registre, bon ordre d'octets
+Monte les étages un par un. Une couche en panne rend toutes celles du dessus muettes.
+@table Symptôme | Cause fréquente
+Rien du tout | Alimentation, A et B inversés, mauvais débit
+Marche, puis coupe parfois | Faux contact, résistance absente, parasites d'un variateur
+Marche seul, pas à plusieurs | Adresse en double, charge trop forte
+Marche avec un câble court | Résistances, débit trop haut
+Valeurs absurdes mais stables | Ordre des octets, registre décalé d'un
+Coupe à l'heure des équipes | Une grosse machine démarre à côté
+@end
+## Les outils
+- **Multimètre** : la résistance du bus.
+- **Oscilloscope** : la forme des fronts, les échos.
+- **Wireshark** : lit Ethernet, Modbus TCP, Profinet, EtherCAT. Gratuit.
+- `candump` sous Linux : affiche les trames CAN.
+> **Enregistre le bus quand tout va bien.** Le jour de la panne, tu compareras. Sans référence, tu ne sauras pas si 12 ms est normal.
+? `ping` répond, mais Modbus TCP ne marche pas. Que sait-on ? | Câble, commutateur et adresses IP sont bons. Il reste le port 502, un pare-feu, ou un nombre de connexions déjà atteint.
+? Le bus CAN tombe quand on branche le sixième appareil. Trois pistes ? | Une troisième résistance dans l'appareil, un identifiant en double, un débit différent. Débranche, mesure : 40 Ω désigne la première.
+@part Projets | Trois réalisations complètes.
+# projet-bus | Projet 1 : le bus d'un bras | Dimensionner avant d'acheter
+lead: Six moteurs, un capteur d'effort, une pince. Peut-on les commander toutes les deux millisecondes sur un seul bus CAN ? Réponse avant le premier câble.
+but: Choisir débit, période et priorités, avec une preuve.
+prep: CANopen et le pire cas.
+@code projet1_bus.py
+## Lire les résultats
+- À 1 Mbit/s et 2 ms, la charge est de 92 %. Elle tient dans le bus, **mais les échéances sont ratées**. Une charge sous 100 % ne prouve rien.
+- À 4 ms, tout tient, et il reste de la place : 13 axes seraient possibles.
+- Ranger les priorités à l'envers double le délai de l'arrêt.
+- Un nœud bavard, avec la plus haute priorité, étouffe tous les autres. C'est la faiblesse de CAN.
+## Se protéger du bavard
+Le bus-off ne le voit pas : ses trames sont **justes**. Il faut limiter son débit dans son propre pilote, ou le placer derrière une passerelle.
+> L'arrêt par message CAN ordinaire ne remplace jamais un arrêt d'urgence câblé, ou un protocole de sécurité certifié.
+## Aller plus loin
+- Regroupe les six consignes en deux trames de huit octets, 2,5 octets par moteur. Que devient la charge à 2 ms ?
+- Ajoute une trame répétée toutes les 10 ms dans le calcul, pour les erreurs.
+- Rejoue le bus sous Linux avec l'interface virtuelle `vcan0` et `cangen`.
+? Pourquoi ne pas mettre deux bus ? | C'est une vraie solution : trois moteurs sur chacun, et 2 ms devient possible. Beaucoup de bras le font.
+# projet-passerelle | Projet 2 : la passerelle | Un vieux variateur sur un écran moderne
+lead: La pompe a vingt ans et ne parle que Modbus RTU. Le tableau de bord ne parle que MQTT. Entre les deux : ton programme.
+but: Écrire une passerelle qui survit au bruit, aux coupures et aux silences.
+prep: Modbus RTU ; MQTT.
+@flow Variateur::port série, Modbus RTU | Passerelle::vérifie, réessaie, filtre | Serveur MQTT::garde, prévient | Écran::s'abonne
+@code projet2_passerelle.py
+Rien n'est imité entre les blocs : un vrai port série virtuel, de vraies connexions TCP. Seul le variateur est joué par un programme.
+## Ce qui fait la qualité
+- La réponse arrive en **deux morceaux** : la lecture attend le compte exact d'octets.
+- 30 % des réponses sont abîmées, et **aucune valeur fausse ne passe** : le CRC trie, la reprise rattrape. Cinq lectures sur 200 échouent quand même trois fois.
+- Une valeur qui bouge de moins de 1 % n'est pas republiée.
+- Trois états distincts : variateur muet, passerelle perdue, tout va bien. L'écran sait **pourquoi** il ne voit plus rien.
+> Une dernière valeur affichée sans sa date est un mensonge. Montre toujours son âge, ou grise-la.
+## Aller plus loin
+- Remplace le variateur simulé par un adaptateur USB-RS-485 et un vrai compteur d'énergie.
+- Branche la passerelle sur Mosquitto, puis un écran Node-RED.
+- Accepte une consigne de vitesse, avec des bornes vérifiées dans la passerelle.
+? Le serveur MQTT redémarre. Que faire dans la passerelle ? | Se reconnecter en attendant de plus en plus longtemps, puis republier l'état et toutes les valeurs.
+# projet-diagnostic | Projet 3 : le médecin du bus | Nommer la panne
+lead: Le bus « déconne depuis ce matin ». Tu as un enregistrement de quatre secondes. Ton programme doit donner la cause, pas seulement une alarme.
+but: Apprendre le comportement normal, détecter l'écart, proposer une cause.
+prep: Trouver la panne ; le bus CAN.
+La moitié du travail se fait à la conception : chaque message porte un **compteur** qui avance de un. Sans lui, impossible de distinguer « rien de neuf » de « bloqué ».
+@code projet3_diagnostic.py
+@table Ce qu'on voit | Ce que ça veut dire
+Absent | Nœud éteint, câble coupé
+Compteur figé | Le nœud parle, son programme est mort
+Des trous dans le compteur | Trames perdues
+Période allongée | Nœud surchargé
+Trop fréquent, compteur en désordre | Deux émetteurs pour un identifiant
+@end
+Les six pannes sont reconnues dans les 40 essais. **Méfie-toi de ce score** : ce sont les pannes que j'ai imaginées, et le détecteur a été écrit en les connaissant. Une vraie panne sera plus sale, parfois double. Sur le bus sain, une alerte sur cent enregistrements est fausse : pour une surveillance permanente, demande deux fenêtres de suite.
+## Aller plus loin
+- Lis un vrai enregistrement `candump -l`.
+- Ajoute la charge du bus et le nombre d'erreurs par minute.
+- Provoque deux pannes à la fois. Que dit ton programme ?
+? Pourquoi la détection de l'absence prend-elle 400 ms ? | Il faut une fenêtre entière sans aucune trame. Une surveillance par message, à trois périodes, préviendrait en 15 ms.
+@part Bilan | Vérifier et retenir.
+# examen | Examen corrigé | Dix questions
+lead: Réponds sur papier, puis ouvre la correction.
+but: Vérifier que tout tient.
+prep: Toute la formation.
+? 1. Moyenne 2 ms, pire cas 90 ms, échéance 20 ms. Ce réseau convient-il ? | Non : seul le pire cas compte pour une échéance.
+? 2. Tu mesures 120 Ω entre les fils d'un bus CAN hors tension. Conclusion ? | Il manque une résistance de fin sur les deux.
+? 3. Coefficient de réflexion pour un câble de 120 Ω fermé par 60 Ω ? | $(60-120)/(60+120) = -0{,}33$ : un tiers revient, inversé.
+? 4. Les identifiants 0A5h et 0A3h démarrent ensemble. Qui gagne, et à quel bit ? | 0A5h = 000 1010 0101, 0A3h = 000 1010 0011. Ils diffèrent au 9e bit : 0A3h y met un 0 et gagne.
+? 5. Données CAN : 1111 1100. Que devient cette suite avec le bourrage, si le bit précédent est 0 ? | 11111 **0** 100 : un 0 est inséré après cinq 1.
+? 6. Trames de 135 bits à 1 Mbit/s, 12 trames toutes les 4 ms. Charge ? | $12 \times 0{,}135 / 4 = 40$ %.
+? 7. 192.168.5.130/25 et 192.168.5.20/25 se joignent-elles directement ? | Non. /25 coupe à 128 : elles sont dans deux moitiés différentes.
+? 8. $t_1 = 0$, $t_2 = 12$, $t_3 = 20$, $t_4 = 24$ µs. Décalage et délai ? | Décalage $(12 - 4)/2 = 4$ µs, délai $(12+4)/2 = 8$ µs.
+? 9. Trois éléments en série à 99,5 %. Disponibilité et arrêt annuel ? | $0{,}995^3 = 98{,}5$ %, soit environ 131 h.
+? 10. Pourquoi ne pas ouvrir Modbus TCP sur Internet, même avec un port inhabituel ? | Aucune authentification : quiconque trouve le port commande la machine, et les ports se trouvent en quelques heures.
+> 8 bonnes réponses ou plus : tu peux concevoir et dépanner un réseau d'atelier. Entre 5 et 7 : refais les simulateurs des leçons ratées. Moins de 5 : recommence par l'accès au bus et le CAN.
+# memo | Mémo | Formules et vocabulaire
+lead: À garder sous la main devant l'armoire.
+but: Retrouver vite.
+prep: Rien.
+@table Quoi | Formule
+Écho | $\rho = (R - Z_0)/(R + Z_0)$
+Durée d'une trame | bits / débit
+Trame CAN au pire, $n$ octets | $47 + 8n + \lfloor (33 + 8n)/4 \rfloor$ bits
+Pire réponse CAN | $w_i = B_i + \sum \lceil (w_i + \tau)/T_j \rceil\,C_j$
+Appareils d'un réseau /m | $2^{32-m} - 2$
+Décalage d'horloge | $((t_2-t_1)-(t_4-t_3))/2$
+4-20 mA | $(I - 4)/16$ de l'étendue
+Série, parallèle | $\prod A_i$ ; $1 - \prod (1 - A_i)$
+@end
+@table Français | Anglais
+Bus de terrain | Fieldbus
+Trame | Frame
+Bourrage de bits | Bit stuffing
+Somme de contrôle | Checksum, CRC
+Commutateur | Switch
+Routeur, passerelle | Router, gateway
+Masque de sous-réseau | Subnet mask
+Gigue | Jitter
+Temps de cycle | Cycle time
+Résistance de fin de ligne | Terminating resistor
+Battement de cœur | Heartbeat
+Tempête de diffusion | Broadcast storm
+Pare-feu | Firewall
+@end
+@table Port ou code | Protocole
+502 | Modbus TCP
+1883, 8883 (chiffré) | MQTT
+4840 | OPC UA
+44818 | Ethernet/IP
+0x8892, 0x88A4 (types Ethernet) | Profinet, EtherCAT
+@end
